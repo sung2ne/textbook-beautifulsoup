@@ -1,32 +1,28 @@
-import logging
-import requests
-from bs4 import BeautifulSoup
-from src.celery_app import app
+from celery.exceptions import MaxRetriesExceededError
 
 
-logger = logging.getLogger(__name__)
-
-
-@app.task(bind=True, max_retries=3)
-def scrape_page(self, url: str) -> dict:
-    """단일 페이지 스크래핑 작업."""
+@app.task(bind=True)
+def scrape_page(self, url):
     try:
+        # ... 스크래핑 ...
         response = requests.get(url, timeout=10)
         response.raise_for_status()
+        return response.text
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        try:
+            raise self.retry(exc=exc, max_retries=5, countdown=2 ** self.request.retries)
+        except MaxRetriesExceededError:
+            # DLQ로 보냄
+            dead_letter.apply_async(args=[url, str(exc)], queue="dlq")
+            return None
 
-        soup = BeautifulSoup(response.content, "lxml")
-        quotes = []
-        for q in soup.select("div.quote"):
-            quotes.append({
-                "text": q.select_one("span.text").get_text(strip=True),
-                "author": q.select_one("small.author").get_text(strip=True),
-            })
 
-        return {
-            "url": url,
-            "quotes": quotes,
-            "count": len(quotes),
-        }
-    except requests.RequestException as exc:
-        logger.warning(f"Retry {url}: {exc}")
-        raise self.retry(exc=exc, countdown=2 ** self.request.retries)
+@app.task(queue="dlq")
+def dead_letter(url: str, error: str):
+    """영구 실패 작업 기록."""
+    import logging
+    logger = logging.getLogger("dlq")
+    logger.error(f"DLQ entry: {url} — {error}")
+
+    # DB에 영구 기록
+    save_to_dlq_table(url, error)
