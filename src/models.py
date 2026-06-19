@@ -1,24 +1,24 @@
-from datetime import datetime
-from pydantic import BaseModel, HttpUrl, Field
+from datetime import date
+from pydantic import BaseModel, Field, HttpUrl
 from typing import Optional
 
 
-class CrawledPage(BaseModel):
-    """원본 페이지."""
-    url: HttpUrl
-    title: str
-    markdown: str  # 변환된 본문
-    html: Optional[str] = None  # 원본 (디버깅용)
-    fetched_at: datetime = Field(default_factory=datetime.utcnow)
+class Author(BaseModel):
+    name: str
+    affiliation: Optional[str] = None
+    orcid: Optional[str] = None
+    semantic_scholar_id: Optional[str] = None
 
 
-class Chunk(BaseModel):
-    """청크 단위 텍스트."""
-    chunk_id: str  # url + 인덱스의 해시
-    source_url: HttpUrl
+class Paper(BaseModel):
     title: str
-    text: str
-    chunk_index: int
-    total_chunks: int
-    metadata: dict = Field(default_factory=dict)
-    embedding: Optional[list[float]] = None
+    abstract: Optional[str] = None
+    authors: list[Author] = []
+    doi: Optional[str] = None
+    arxiv_id: Optional[str] = None
+    published_date: Optional[date] = None
+    venue: Optional[str] = None  # 저널·학회 이름
+    pdf_url: Optional[HttpUrl] = None
+    citations_count: Optional[int] = None
+    references: list[str] = []  # DOI 리스트
+    keywords: list[str] = []
