@@ -1,35 +1,48 @@
 import logging
-from src.adapters.quotes import QuotesAdapter
-from src.adapters.books import BooksAdapter
-from src.dedup import dedup_pipeline
-from src.storage import HeadlineStorage
+from src.storage import PriceStorage
+from src.scraper import scrape_smart
+from src.change_detection import detect_changes
+from src.alerts import send_alert  # 다음 챕터
 
 
 logger = logging.getLogger(__name__)
 
 
-def run_collection():
-    storage = HeadlineStorage()
-    adapters = [QuotesAdapter(), BooksAdapter()]
+def run_monitoring():
+    storage = PriceStorage()
+    targets = storage.list_targets(enabled_only=True)
 
-    all_headlines = []
-    for adapter in adapters:
-        all_headlines.extend(adapter.scrape())
+    logger.info(f"{len(targets)}개 상품 추적")
 
-    logger.info(f"수집: {len(all_headlines)}건")
-    deduped = dedup_pipeline(all_headlines)
-    logger.info(f"중복 제거 후: {len(deduped)}건")
+    for target in targets:
+        url = target["url"]
+        nickname = target["nickname"]
+        target_price = target["target_price"]
 
-    inserted = storage.upsert_many(deduped)
-    logger.info(f"DB 적재: {inserted}건 (UPSERT)")
-    logger.info(f"누적 행 수: {storage.count()}")
+        # 이전 스냅샷 (가장 최근 것)
+        prev = storage.latest_snapshot(url)
 
-    return deduped
+        # 새 스냅샷
+        snapshot = scrape_smart(url)
+        if not snapshot:
+            logger.error(f"스크래핑 실패: {nickname}")
+            continue
+
+        # 저장
+        storage.save_snapshot(snapshot)
+        curr = {
+            "price": float(snapshot.price),
+            "in_stock": snapshot.in_stock,
+        }
+
+        # 변화 감지
+        changes = detect_changes(prev, curr, target_price)
+        if changes:
+            logger.info(f"[{nickname}] {changes}")
+            for alert_msg in changes:
+                send_alert(nickname, url, alert_msg, snapshot)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
-    )
-    run_collection()
+    logging.basicConfig(level=logging.INFO)
+    run_monitoring()
