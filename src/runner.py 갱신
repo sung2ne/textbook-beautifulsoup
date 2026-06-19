@@ -1,20 +1,40 @@
-import logging
-from src.adapters.quotes import QuotesAdapter
-from src.adapters.books import BooksAdapter
-from src.dedup import dedup_pipeline
+from src.alerts import send_alert
+from src.alerts.dedup import AlertHistory
 
 
-logger = logging.getLogger(__name__)
+def classify_alert(message: str) -> str:
+    if "목표가" in message:
+        return "target_reached"
+    if "재고 소진" in message:
+        return "stock_out"
+    if "재고 충전" in message:
+        return "stock_in"
+    if "가격 하락" in message:
+        return "price_drop"
+    if "급등" in message:
+        return "price_surge"
+    return "other"
 
 
-def run_all_adapters():
-    adapters = [QuotesAdapter(), BooksAdapter()]
-    all_headlines = []
-    for adapter in adapters:
-        all_headlines.extend(adapter.scrape())
+def run_monitoring():
+    storage = PriceStorage()
+    history = AlertHistory()
 
-    logger.info(f"중복 제거 전: {len(all_headlines)}건")
-    deduped = dedup_pipeline(all_headlines)
-    logger.info(f"중복 제거 후: {len(deduped)}건")
+    for target in storage.list_targets():
+        url = target["url"]
+        prev = storage.latest_snapshot(url)
+        snapshot = scrape_smart(url)
+        if not snapshot:
+            continue
+        storage.save_snapshot(snapshot)
 
-    return deduped
+        curr = {"price": float(snapshot.price), "in_stock": snapshot.in_stock}
+        changes = detect_changes(prev, curr, target["target_price"])
+
+        for msg in changes:
+            alert_type = classify_alert(msg)
+            # 24시간 안에 같은 종류 알림 이미 있으면 스킵
+            if history.has_recent_alert(url, alert_type):
+                continue
+            send_alert(target["nickname"], url, msg, snapshot)
+            history.record(url, alert_type)
