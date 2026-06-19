@@ -1,23 +1,24 @@
 from datetime import datetime
-from decimal import Decimal
 from pydantic import BaseModel, HttpUrl, Field
 from typing import Optional
 
 
-class ProductSnapshot(BaseModel):
-    """특정 시점의 상품 정보 스냅샷."""
+class CrawledPage(BaseModel):
+    """원본 페이지."""
     url: HttpUrl
-    name: str = Field(min_length=1, max_length=500)
-    price: Decimal = Field(ge=0)
-    currency: str = Field(default="KRW", max_length=10)
-    in_stock: bool = True
-    captured_at: datetime = Field(default_factory=datetime.utcnow)
-    image_url: Optional[HttpUrl] = None
+    title: str
+    markdown: str  # 변환된 본문
+    html: Optional[str] = None  # 원본 (디버깅용)
+    fetched_at: datetime = Field(default_factory=datetime.utcnow)
 
 
-class WatchTarget(BaseModel):
-    """가격을 추적할 상품 등록."""
-    url: HttpUrl
-    nickname: str = Field(min_length=1, max_length=100)
-    target_price: Optional[Decimal] = Field(default=None, ge=0)
-    enabled: bool = True
+class Chunk(BaseModel):
+    """청크 단위 텍스트."""
+    chunk_id: str  # url + 인덱스의 해시
+    source_url: HttpUrl
+    title: str
+    text: str
+    chunk_index: int
+    total_chunks: int
+    metadata: dict = Field(default_factory=dict)
+    embedding: Optional[list[float]] = None
