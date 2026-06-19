@@ -1,0 +1,28 @@
+from src.normalize import clean_text, normalize_url
+
+
+class NewsAdapter(ABC):
+    # ... 기존 코드 ...
+
+    def scrape(self) -> list[Headline]:
+        results = []
+        try:
+            html = self.fetch_html(self.BASE_URL)
+        except Exception as e:
+            logger.error(f"[{self.SOURCE_NAME}] fetch 실패: {e}")
+            return results
+
+        for raw in self.extract_headlines(html):
+            try:
+                # 정규화
+                raw["title"] = clean_text(raw.get("title", ""))
+                raw["url"] = normalize_url(raw.get("url", ""))
+                if raw.get("summary"):
+                    raw["summary"] = clean_text(raw["summary"])
+
+                headline = Headline(source=self.SOURCE_NAME, **raw)
+                results.append(headline)
+            except Exception as e:
+                logger.warning(f"[{self.SOURCE_NAME}] 검증 실패: {e}")
+
+        return results
