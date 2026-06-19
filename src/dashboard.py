@@ -1,41 +1,42 @@
-def main():
-    st.title("뉴스 헤드라인 대시보드")
-    df = load_headlines()
+import streamlit as st
+from src.rag.retriever import get_retriever
+from src.rag.llm import llm
+from src.rag.chain import build_rag_chain_with_sources
 
-    # 사이드바
-    with st.sidebar:
-        st.header("필터")
 
-        # 소스 선택
-        sources = st.multiselect(
-            "소스",
-            options=df["source"].unique(),
-            default=df["source"].unique(),
-        )
+st.title("RAG 챗봇")
 
-        # 기간
-        date_range = st.date_input(
-            "수집 기간",
-            value=(df["scraped_at"].min().date(), df["scraped_at"].max().date()),
-        )
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
-        # 카테고리
-        if "category" in df.columns:
-            categories = st.multiselect(
-                "카테고리",
-                options=df["category"].dropna().unique(),
-            )
+# 기존 메시지 표시
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.write(msg["content"])
+        if msg.get("sources"):
+            with st.expander("출처"):
+                for s in msg["sources"]:
+                    st.write(f"- [{s['title']}]({s['url']})")
 
-    # 필터 적용
-    filtered = df[df["source"].isin(sources)]
-    if len(date_range) == 2:
-        start, end = date_range
-        filtered = filtered[
-            (filtered["scraped_at"].dt.date >= start)
-            & (filtered["scraped_at"].dt.date <= end)
-        ]
-    if categories:
-        filtered = filtered[filtered["category"].isin(categories)]
+# 사용자 입력
+if prompt := st.chat_input("질문을 입력하세요"):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.write(prompt)
 
-    st.write(f"### 필터링된 헤드라인: {len(filtered)}건")
-    st.dataframe(filtered)
+    with st.chat_message("assistant"):
+        with st.spinner("생각 중..."):
+            retriever = get_retriever(k=5)
+            chain = build_rag_chain_with_sources(retriever, llm)
+            result = chain.invoke(prompt)
+
+        st.write(result["answer"])
+        with st.expander("출처"):
+            for s in result["sources"]:
+                st.write(f"- [{s['title']}]({s['url']})")
+
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": result["answer"],
+            "sources": result["sources"],
+        })
