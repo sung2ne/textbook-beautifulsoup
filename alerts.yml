@@ -1,0 +1,28 @@
+groups:
+  - name: scraper_alerts
+    rules:
+      - alert: HighFailureRate
+        expr: |
+          rate(scrape_requests_total{status="failure"}[5m])
+          / rate(scrape_requests_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "스크래핑 실패율 10% 초과"
+
+      - alert: QueueBacklog
+        expr: celery_queue_length > 1000
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "큐 적체: 1000개 이상"
+
+      - alert: WorkerDown
+        expr: up{job="celery-workers"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "워커 다운: {{ $labels.instance }}"

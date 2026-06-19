@@ -1,28 +1,19 @@
-from celery.exceptions import MaxRetriesExceededError
+import time
+from src.metrics import scrape_requests_total, scrape_duration
 
 
-@app.task(bind=True)
-def scrape_page(self, url):
+@app.task
+def scrape_page(url):
+    source = urlparse(url).netloc
+    start = time.time()
+
     try:
-        # ... 스크래핑 ...
         response = requests.get(url, timeout=10)
         response.raise_for_status()
+        scrape_requests_total.labels(source=source, status="success").inc()
         return response.text
-    except (requests.ConnectionError, requests.Timeout) as exc:
-        try:
-            raise self.retry(exc=exc, max_retries=5, countdown=2 ** self.request.retries)
-        except MaxRetriesExceededError:
-            # DLQ로 보냄
-            dead_letter.apply_async(args=[url, str(exc)], queue="dlq")
-            return None
-
-
-@app.task(queue="dlq")
-def dead_letter(url: str, error: str):
-    """영구 실패 작업 기록."""
-    import logging
-    logger = logging.getLogger("dlq")
-    logger.error(f"DLQ entry: {url} — {error}")
-
-    # DB에 영구 기록
-    save_to_dlq_table(url, error)
+    except Exception:
+        scrape_requests_total.labels(source=source, status="failure").inc()
+        raise
+    finally:
+        scrape_duration.labels(source=source).observe(time.time() - start)

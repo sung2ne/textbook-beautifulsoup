@@ -1,66 +1,37 @@
-version: "3.9"
-
 services:
-  redis:
-    image: redis:7-alpine
+  # ... 기존 ...
+
+  prometheus:
+    image: prom/prometheus
     ports:
-      - "6379:6379"
+      - "9090:9090"
     volumes:
-      - redis_data:/data
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
 
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: scraper
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: scraping
+  grafana:
+    image: grafana/grafana
     ports:
-      - "5432:5432"
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - grafana_data:/var/lib/grafana
 
-  worker-scraping:
-    build: .
-    command: celery -A src.celery_app worker -Q scraping --concurrency=20
+  redis-exporter:
+    image: oliver006/redis_exporter
     environment:
-      REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql://scraper:${POSTGRES_PASSWORD}@postgres/scraping
+      REDIS_ADDR: redis://redis:6379
     depends_on:
       - redis
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: "postgresql://scraper:${POSTGRES_PASSWORD}@postgres/scraping?sslmode=disable"
+    depends_on:
       - postgres
-    deploy:
-      replicas: 3       # 3개 인스턴스
-
-  worker-playwright:
-    build:
-      context: .
-      dockerfile: Dockerfile.playwright
-    command: celery -A src.celery_app worker -Q playwright --concurrency=2
-    environment:
-      REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: postgresql://scraper:${POSTGRES_PASSWORD}@postgres/scraping
-    depends_on:
-      - redis
-      - postgres
-
-  beat:
-    build: .
-    command: celery -A src.celery_app beat --loglevel=info
-    environment:
-      REDIS_URL: redis://redis:6379/0
-    depends_on:
-      - redis
-
-  flower:
-    build: .
-    command: celery -A src.celery_app flower --port=5555
-    ports:
-      - "5555:5555"
-    environment:
-      REDIS_URL: redis://redis:6379/0
-    depends_on:
-      - redis
 
 volumes:
-  redis_data:
-  postgres_data:
+  prometheus_data:
+  grafana_data:
