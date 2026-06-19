@@ -1,0 +1,6 @@
+services:
+  worker-scraping:
+    volumes:
+      - ./src:/app/src  # 코드 변경이 즉시 반영
+    environment:
+      DEBUG: "true"

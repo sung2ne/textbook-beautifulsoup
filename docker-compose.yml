@@ -1,0 +1,66 @@
+version: "3.9"
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: scraper
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: scraping
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  worker-scraping:
+    build: .
+    command: celery -A src.celery_app worker -Q scraping --concurrency=20
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://scraper:${POSTGRES_PASSWORD}@postgres/scraping
+    depends_on:
+      - redis
+      - postgres
+    deploy:
+      replicas: 3       # 3개 인스턴스
+
+  worker-playwright:
+    build:
+      context: .
+      dockerfile: Dockerfile.playwright
+    command: celery -A src.celery_app worker -Q playwright --concurrency=2
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://scraper:${POSTGRES_PASSWORD}@postgres/scraping
+    depends_on:
+      - redis
+      - postgres
+
+  beat:
+    build: .
+    command: celery -A src.celery_app beat --loglevel=info
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+
+  flower:
+    build: .
+    command: celery -A src.celery_app flower --port=5555
+    ports:
+      - "5555:5555"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+
+volumes:
+  redis_data:
+  postgres_data:
